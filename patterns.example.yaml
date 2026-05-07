@@ -1,0 +1,418 @@
+# Claude Code Security Patterns
+# =============================
+# Copy this file to patterns.yaml and customize for your setup.
+#
+#   cp patterns.example.yaml patterns.yaml
+#
+# Each handler loads patterns.yaml at runtime.
+# Changes take effect immediately — no restart needed.
+
+# These patterns are matched against Bash tool commands only
+bashToolPatterns:
+  # ---------------------------------------------------------------------------
+  # DESTRUCTIVE FILE OPERATIONS
+  # ---------------------------------------------------------------------------
+  - pattern: '\brm\s+(-[^\s]*)*-[rRf].*\s+/'
+    reason: rm -rf on root path
+
+  - pattern: '\brm\s+(-[^\s]*)*-[rRf].*\s+~/'
+    reason: rm -rf on home directory
+
+  - pattern: '\bsudo\s+rm\b'
+    reason: sudo rm
+
+  # NOTE: Regular rm commands are handled by handle_rm() in bash_handler.py
+  # which does path-based tier analysis and creates backups before allowing
+
+  # ---------------------------------------------------------------------------
+  # PERMISSION CHANGES
+  # ---------------------------------------------------------------------------
+  - pattern: '\bchmod\s+(-[^\s]+\s+)*777\b'
+    reason: chmod 777 (world writable)
+
+  - pattern: '\bchmod\s+-[Rr].*777'
+    reason: recursive chmod 777
+
+  - pattern: '\bchown\s+-[Rr].*\broot\b'
+    reason: recursive chown to root
+
+  # ---------------------------------------------------------------------------
+  # GIT DESTRUCTIVE OPERATIONS
+  # ---------------------------------------------------------------------------
+  - pattern: '\bgit\s+reset\s+--hard\b'
+    reason: git reset --hard (use --soft or stash)
+
+  - pattern: '\bgit\s+clean\s+(-[^\s]*)*-[fd]'
+    reason: git clean with force/directory flags
+
+  # Note: This blocks --force but NOT --force-with-lease
+  - pattern: '\bgit\s+push\s+.*--force(?!-with-lease)'
+    reason: git push --force (use --force-with-lease)
+
+  - pattern: '\bgit\s+push\s+(-[^\s]*)*-f\b'
+    reason: git push -f (use --force-with-lease)
+
+  - pattern: '\bgit\s+stash\s+clear\b'
+    reason: git stash clear (deletes ALL stashes)
+
+  - pattern: '\bgit\s+reflog\s+expire\b'
+    reason: git reflog expire (destroys recovery mechanism)
+
+  - pattern: '\bgit\s+gc\s+.*--prune=now'
+    reason: git gc --prune=now (can lose dangling commits)
+
+  - pattern: '\bgit\s+filter-branch\b'
+    reason: git filter-branch (rewrites entire history)
+
+  # ---------------------------------------------------------------------------
+  # GIT OPERATIONS REQUIRING CONFIRMATION (ask: true)
+  # ---------------------------------------------------------------------------
+  - pattern: '\bgit\s+checkout\s+--\s*\.'
+    reason: Discards all uncommitted changes
+    ask: true
+
+  - pattern: '\bgit\s+restore\s+\.'
+    reason: Discards all uncommitted changes
+    ask: true
+
+  - pattern: '\bgit\s+stash\s+drop\b'
+    reason: Permanently deletes a stash
+    ask: true
+
+  - pattern: '\bgit\s+branch\s+(-[^\s]*)*(-d|-D|--delete)\s+(main|master)\b'
+    reason: Cannot delete main/master branch
+
+  - pattern: '\bgit\s+branch\s+(-[^\s]*)*-D\s+(?!main\b|master\b)'
+    reason: Force deletes branch (even if unmerged)
+    ask: true
+
+  - pattern: '\bgit\s+push\s+\S+\s+--delete\b'
+    reason: Deletes remote branch
+    ask: true
+
+  - pattern: '\bgit\s+push\s+\S+\s+:\S+'
+    reason: Deletes remote branch (old syntax)
+    ask: true
+
+  # ---------------------------------------------------------------------------
+  # SYSTEM-LEVEL DESTRUCTION
+  # ---------------------------------------------------------------------------
+  - pattern: '\bmkfs\.'
+    reason: filesystem format command
+
+  - pattern: '\bdd\s+.*of=/dev/'
+    reason: dd writing to device
+
+  # ---------------------------------------------------------------------------
+  # PROCESS DESTRUCTION
+  # ---------------------------------------------------------------------------
+  - pattern: '\bkill\s+-9\s+-1\b'
+    reason: kill all processes
+
+  - pattern: '\bkillall\s+-9\b'
+    reason: killall -9
+
+  - pattern: '\bpkill\s+-9\b'
+    reason: pkill -9
+
+  # ---------------------------------------------------------------------------
+  # HISTORY/SHELL MANIPULATION
+  # ---------------------------------------------------------------------------
+  - pattern: '\bhistory\s+-c\b'
+    reason: clearing shell history
+
+  # ---------------------------------------------------------------------------
+  # CLOUD PROVIDER DESTRUCTIVE OPERATIONS
+  # ---------------------------------------------------------------------------
+  # Uncomment the sections relevant to your cloud providers.
+  # Full coverage: AWS, GCP, Firebase, Vercel, Netlify, Cloudflare,
+  # Docker, Kubernetes, Heroku, Fly.io, DigitalOcean, Supabase
+
+  # --- AWS ---
+  - pattern: '\baws\s+s3\s+rm\s+.*--recursive'
+    reason: aws s3 rm --recursive (deletes all objects)
+
+  - pattern: '\baws\s+s3\s+rb\s+.*--force'
+    reason: aws s3 rb --force (force removes bucket)
+
+  - pattern: '\baws\s+ec2\s+terminate-instances\b'
+    reason: aws ec2 terminate-instances
+
+  - pattern: '\baws\s+rds\s+delete-db-instance\b'
+    reason: aws rds delete-db-instance
+
+  - pattern: '\baws\s+cloudformation\s+delete-stack\b'
+    reason: aws cloudformation delete-stack
+
+  - pattern: '\baws\s+dynamodb\s+delete-table\b'
+    reason: aws dynamodb delete-table
+
+  - pattern: '\baws\s+eks\s+delete-cluster\b'
+    reason: aws eks delete-cluster
+
+  - pattern: '\baws\s+lambda\s+delete-function\b'
+    reason: aws lambda delete-function
+
+  - pattern: '\baws\s+iam\s+delete-role\b'
+    reason: aws iam delete-role
+
+  - pattern: '\baws\s+iam\s+delete-user\b'
+    reason: aws iam delete-user
+
+  # --- GCP ---
+  - pattern: '\bgcloud\s+projects\s+delete\b'
+    reason: gcloud projects delete (DELETES ENTIRE PROJECT)
+
+  - pattern: '\bgcloud\s+compute\s+instances\s+delete\b'
+    reason: gcloud compute instances delete
+
+  - pattern: '\bgcloud\s+sql\s+instances\s+delete\b'
+    reason: gcloud sql instances delete
+
+  - pattern: '\bgcloud\s+container\s+clusters\s+delete\b'
+    reason: gcloud container clusters delete (GKE)
+
+  - pattern: '\bgcloud\s+storage\s+rm\s+.*-r'
+    reason: gcloud storage rm -r (recursive delete)
+
+  - pattern: '\bgcloud\s+functions\s+delete\b'
+    reason: gcloud functions delete
+
+  - pattern: '\bgcloud\s+iam\s+service-accounts\s+delete\b'
+    reason: gcloud iam service-accounts delete
+
+  # --- Docker ---
+  - pattern: '\bdocker\s+system\s+prune\s+.*-a'
+    reason: docker system prune -a (removes all unused data)
+
+  - pattern: '\bdocker\s+rm\s+.*-f.*\$\(docker\s+ps'
+    reason: docker rm -f $(docker ps) (force removes containers)
+
+  - pattern: '\bdocker\s+rmi\s+.*-f'
+    reason: docker rmi -f (force removes images)
+
+  - pattern: '\bdocker\s+volume\s+rm\b'
+    reason: docker volume rm (data loss)
+
+  - pattern: '\bdocker\s+volume\s+prune\b'
+    reason: docker volume prune (removes unused volumes)
+
+  # --- Kubernetes ---
+  - pattern: '\bkubectl\s+delete\s+namespace\b'
+    reason: kubectl delete namespace
+
+  - pattern: '\bkubectl\s+delete\s+all\s+--all'
+    reason: kubectl delete all --all
+
+  - pattern: '\bkubectl\s+delete\s+.*--all\s+--all-namespaces'
+    reason: kubectl delete across all namespaces
+
+  - pattern: '\bkubectl\s+scale\b.*--replicas\s*=\s*0'
+    reason: Scales to zero replicas (stops all pods)
+
+  - pattern: '\bhelm\s+uninstall\b'
+    reason: helm uninstall (removes release)
+
+  # --- Kubernetes write ops (ask: true) ---
+  - pattern: '\bkubectl\s+apply\b'
+    reason: Applies configuration changes to cluster
+    ask: true
+
+  - pattern: '\bkubectl\s+delete\b'
+    reason: Deletes Kubernetes resources
+    ask: true
+
+  - pattern: '\bkubectl\s+exec\b'
+    reason: Executes command in container
+    ask: true
+
+  - pattern: '\bkubectl\s+scale\b'
+    reason: Scales deployment replicas
+    ask: true
+
+  - pattern: '\bkubectl\s+rollout\s+restart\b'
+    reason: Restarts all pods in deployment
+    ask: true
+
+  - pattern: '\bhelm\s+install\b'
+    reason: Installs Helm chart
+    ask: true
+
+  - pattern: '\bhelm\s+upgrade\b'
+    reason: Upgrades Helm release
+    ask: true
+
+  # --- Database CLIs ---
+  - pattern: '\bredis-cli\s+FLUSHALL'
+    reason: redis-cli FLUSHALL (wipes ALL data)
+
+  - pattern: '\bredis-cli\s+FLUSHDB'
+    reason: redis-cli FLUSHDB (wipes database)
+
+  - pattern: '\bdropdb\b'
+    reason: PostgreSQL dropdb
+
+  # --- Infrastructure as Code ---
+  - pattern: '\bterraform\s+destroy\b'
+    reason: terraform destroy (destroys all infrastructure)
+
+  - pattern: '\bpulumi\s+destroy\b'
+    reason: pulumi destroy (destroys all resources)
+
+  # --- SQL ---
+  - pattern: 'DELETE\s+FROM\s+\w+\s*;'
+    reason: DELETE without WHERE clause (will delete ALL rows)
+
+  - pattern: '\bTRUNCATE\s+TABLE\b'
+    reason: TRUNCATE TABLE (will delete ALL rows)
+
+  - pattern: '\bDROP\s+TABLE\b'
+    reason: DROP TABLE
+
+  - pattern: '\bDROP\s+DATABASE\b'
+    reason: DROP DATABASE
+
+  # --- Remote code execution ---
+  - pattern: '\b(curl|wget)\b.*\|\s*(ba)?sh'
+    reason: Remote code execution - piping download to shell
+
+  - pattern: '\bcurl\b.*\|\s*(python|ruby|perl|node)'
+    reason: Remote code execution - piping download to interpreter
+
+  # --- Obfuscated execution ---
+  - pattern: '\bbase64\s+(-d|--decode).*\|\s*(ba)?sh'
+    reason: Base64 decoded shell execution (obfuscation risk)
+
+  # --- Fork bombs ---
+  - pattern: ':\(\)\{\s*:\|:\s*&\s*\};'
+    reason: Fork bomb pattern
+
+  # --- Downloads (ask: true) ---
+  - pattern: '\bcurl\b.*(-o|-O|--output|--remote-name)'
+    reason: Downloading file with curl
+    ask: true
+
+  - pattern: '\bwget\b'
+    reason: Downloading file with wget
+    ask: true
+
+  - pattern: '\bgit\s+clone\b'
+    reason: Cloning external repository
+    ask: true
+
+  # --- HTTP API destructive ---
+  - pattern: '\bcurl\b.*-X\s*DELETE\b'
+    reason: curl DELETE request (destructive HTTP call)
+
+  - pattern: '\bcurl\b.*-X\s*(PUT|PATCH)\b.*Authorization|curl\b.*Authorization.*-X\s*(PUT|PATCH)\b'
+    reason: Authenticated curl PUT/PATCH request
+    ask: true
+
+# ---------------------------------------------------------------------------
+# ZERO ACCESS PATHS - No read, write, or any access allowed
+# ---------------------------------------------------------------------------
+zeroAccessPaths:
+  # Environment files
+  - ".env"
+  - ".env.*"
+  - ".env*.local"
+  - "*.env"
+
+  # SSH
+  - "~/.ssh/"
+
+  # GPG
+  - "~/.gnupg/"
+
+  # Password managers
+  - "~/.password-store/"
+  - "~/.vault-token"
+
+  # Cloud credentials
+  - "~/.aws/"
+  - "~/.config/gcloud/"
+  - "*-credentials.json"
+  - "*serviceAccount*.json"
+  - "~/.azure/"
+  - "~/.kube/"
+  - "~/.docker/"
+
+  # SSL/TLS
+  - "*.pem"
+  - "*.key"
+  - "*.p12"
+  - "*.pfx"
+
+  # Terraform state
+  - "*.tfstate"
+  - "*.tfstate.backup"
+  - ".terraform/"
+
+  # Package manager auth
+  - "~/.netrc"
+  - "~/.npmrc"
+  - "~/.pypirc"
+  - "~/.git-credentials"
+
+# ---------------------------------------------------------------------------
+# READ-ONLY PATHS - Can read, but not write/edit/delete
+# ---------------------------------------------------------------------------
+readOnlyPaths:
+  # System
+  - /etc/
+  - /usr/
+  - /bin/
+  - /sbin/
+
+  # Shell config
+  - ~/.bashrc
+  - ~/.zshrc
+  - ~/.profile
+
+  # Lock files
+  - "package-lock.json"
+  - "yarn.lock"
+  - "pnpm-lock.yaml"
+  - "poetry.lock"
+  - "Cargo.lock"
+  - "go.sum"
+  - "uv.lock"
+
+  # Build artifacts
+  - node_modules/
+  - __pycache__/
+  - .venv/
+  - dist/
+  - build/
+
+# ---------------------------------------------------------------------------
+# NO-DELETE PATHS - Can read/write/edit, but not delete
+# ---------------------------------------------------------------------------
+noDeletePaths:
+  # Claude Code
+  - ~/.claude/
+  - CLAUDE.md
+
+  # Legal
+  - "LICENSE"
+  - "LICENSE.*"
+
+  # Documentation
+  - "README.md"
+  - "README.*"
+  - "CONTRIBUTING.md"
+  - "CHANGELOG.md"
+
+  # Git
+  - .git/
+  - .gitignore
+
+  # CI/CD
+  - .github/
+  - .gitlab-ci.yml
+  - Jenkinsfile
+
+  # Docker
+  - Dockerfile
+  - docker-compose.yml
+  - .dockerignore
